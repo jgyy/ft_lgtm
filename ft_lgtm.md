@@ -177,7 +177,7 @@ Your frontend must include:
 > [!TIP]
 > Think about user experience. A developer should feel excited to try your platform, not intimidated by it.
 
-![Example playground: a "Your code" editor with a Go hello-world program, a Run button, and an Output panel showing "Hello, world!" with an IPFS link](images/playground.png)
+![Example playground: a "Your code" editor with a Go hello-world program, a Run button, and an Output panel showing "Hello, world!" with an IPFS link](misc/playground.png)
 
 #### V.1.2 Backend and WASM execution
 
@@ -261,7 +261,7 @@ Create a Grafana dashboard showing:
 
 Use the OpenTelemetry Metrics API to send data to Prometheus/Mimir.
 
-![Example Grafana "Code runs" dashboard with three time-series panels: Code passes, Code failures, and Code runs](images/dashboard-metrics.png)
+![Example Grafana "Code runs" dashboard with three time-series panels: Code passes, Code failures, and Code runs](misc/dashboard-metrics.png)
 
 > [!TIP]
 > Think about what other metrics would be valuable. Execution time distribution? Most popular languages? Peak usage hours?
@@ -277,7 +277,7 @@ Create a Grafana dashboard showing:
 - Mean execution duration (the baseline)
 - Longest execution duration (the record holder)
 
-![Example Grafana "/api/execute duration" dashboard with four panels: /api/execute duration over time, slow /api/execute calls, Mean duration (1.79 s), and Longest duration (10.1 s)](images/dashboard-traces.png)
+![Example Grafana "/api/execute duration" dashboard with four panels: /api/execute duration over time, slow /api/execute calls, Mean duration (1.79 s), and Longest duration (10.1 s)](misc/dashboard-traces.png)
 
 Each trace must include these spans:
 
@@ -288,13 +288,13 @@ Each trace must include these spans:
 
 Use the OpenTelemetry Tracing API to send spans to Tempo/Jaeger.
 
-![Example trace in Grafana Explore (Tempo): an lgtm /api/execute trace with api, compile, and run spans, the api span marked as an error, and a "Logs for this span" button](images/trace-view.png)
+![Example trace in Grafana Explore (Tempo): an lgtm /api/execute trace with api, compile, and run spans, the api span marked as an error, and a "Logs for this span" button](misc/trace-view.png)
 
 Clicking "Logs for this span" must show correlated logs. Clicking a data point on the duration graphs must open the corresponding trace (exemplars) - a trace is only useful if you can actually reach it from the metric that flagged it.
 
 Traces must indicate errors when they occur. Include a way to identify the executed code in traces (CID, hash, or snippet).
 
-![Example exemplar on the /api/execute duration graph: clicking a data point opens a tooltip with a "Show trace" link](images/exemplar-show-trace.png)
+![Example exemplar on the /api/execute duration graph: clicking a data point opens a tooltip with a "Show trace" link](misc/exemplar-show-trace.png)
 
 > [!NOTE]
 > A well-instrumented trace tells a story. When something goes wrong at 3 AM, this trace will be your best friend.

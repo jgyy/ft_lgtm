@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: placeholder
+spec:
+  selector:
+    matchLabels:
+      app: placeholder
+  template:
+    metadata:
+      labels:
+        app: placeholder
+    spec:
+      containers:
+        - name: whoami
+          image: traefik/whoami:v1.12.0
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: placeholder
+spec:
+  selector:
+    app: placeholder
+  ports:
+    - port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: placeholder
+spec:
+  rules:
+    - host: lgtm.local
+      http: &placeholder
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: placeholder
+                port:
+                  number: 80
+    - host: grafana.lgtm.local
+      http: *placeholder
+    - host: ipfs.lgtm.local
+      http: *placeholder

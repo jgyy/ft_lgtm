@@ -1,10 +1,28 @@
-.PHONY: help vm vm-ssh vm-stop vm-status vm-destroy
+.PHONY: all clean status help vm vm-ssh vm-stop vm-status vm-destroy
+
+all:
+	@bash misc/cluster.sh up
+
+clean:
+	@bash misc/cluster.sh down
+
+status:
+	@bash misc/cluster.sh status
 
 help:
-	@bash vm.sh help
+	@bash misc/vm.sh help
 
 vm:
-	@bash vm.sh start
+	@bash misc/vm.sh start
 
-vm-ssh vm-stop vm-status vm-destroy:
-	@bash vm.sh $(@:vm-%=%)
+vm-ssh:
+	@bash misc/vm.sh ssh
+
+vm-stop :
+	@bash misc/vm.sh stop
+
+vm-status:
+	@bash misc/vm.sh status
+
+vm-destroy:
+	@bash misc/vm.sh destroy

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-REPO=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$(dirname "$0")/.." && pwd)
 STATE=$REPO/.vm
 KEY=$STATE/id_ed25519
 MOUNT=/lgtm
@@ -26,7 +26,8 @@ if [ "$(uname -m)" = x86_64 ]; then
 else
   ARCH=arm64 GPU=virtio-gpu-pci QEMU="qemu-system-aarch64 -machine virt -bios edk2-aarch64-code.fd"
 fi
-if [ "$(uname -s)" = Darwin ]; then ACCEL=hvf
+if [ "$(uname -s)" = Darwin ]; then
+  ACCEL=hvf QEMU="$QEMU -display cocoa,full-screen=on"
 elif [ -w /dev/kvm ]; then ACCEL=kvm
 else ACCEL=tcg; fi
 SCALE=${VM_SCALE:-$(saved scale $([ $ACCEL = hvf ] && echo 2 || echo 1))}
@@ -62,7 +63,7 @@ users:
     ssh_authorized_keys: ["$(cat "$KEY.pub")"]
 mounts:
   - [repo, $MOUNT, 9p, "trans=virtio,version=9p2000.L,msize=131072,cache=mmap,nofail", "0", "0"]
-packages: [xfce4, xfce4-terminal, xserver-xorg, lightdm, firefox]
+packages: [xfce4, xfce4-terminal, xserver-xorg, lightdm, firefox, make]
 write_files:
   - path: /etc/lightdm/lightdm.conf.d/autologin.conf
     content: "[Seat:*]\nautologin-user=$GUEST\nuser-session=xfce\n"
@@ -145,6 +146,9 @@ vm_destroy() {
 
 vm_help() {
   cat <<EOF
+make              inside the VM: install Docker, k3d and kubectl, create the cluster, deploy k8s/
+make clean        inside the VM: delete the cluster
+make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
 make vm           create the VM on first run, start it and open its window
 make vm-ssh       open a shell in the VM, or run one command: make vm-ssh CMD="ls"
 make vm-stop      shut the VM down, keeping its disk
@@ -152,8 +156,9 @@ make vm-status    show whether the VM is running
 make vm-destroy   delete the VM's disk
 
 The VM logs in as $GUEST (password lgtm) and has this repo at $MOUNT.
+On macOS it opens full screen at the screen's resolution, Cmd+F leaves full screen.
 Settings: VM_DIR=<folder for the image and disk, e.g. a thumbdrive, not FAT32>
-          VM_SSH_PORT=2222  VM_SCALE=1 or 2, screen size (2 on macOS)
+          VM_SSH_PORT=2222  VM_SCALE=1 or 2, for HiDPI screens (2 on macOS)
           VM_CPUS=4  VM_MEMORY=8192  VM_DISK=40G
           VM_DIR, VM_SSH_PORT and VM_SCALE are remembered.
 EOF
