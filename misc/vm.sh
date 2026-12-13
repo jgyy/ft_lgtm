@@ -16,7 +16,6 @@ die() {
 	exit 1
 }
 
-# the first mounted, writable USB drive that is not FAT32
 usb_drive() {
 	local d
 	for d in /Volumes/* "/media/$GUEST"/* "/run/media/$GUEST"/*; do
@@ -34,7 +33,6 @@ usb_drive() {
 	return 1
 }
 
-# with no folder chosen yet, a plugged-in thumbdrive is picked and remembered
 if [ -z "${VM_DIR:-}" ] && [ ! -f "$STATE/data_dir" ] && DRIVE=$(usb_drive); then
 	VM_DIR=$DRIVE/lgtm-vm
 fi
@@ -58,7 +56,6 @@ if [ "$(uname -s)" = Darwin ]; then
 else
 	QEMU="$QEMU -display gtk,full-screen=on"
 	if [ -w /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi
-	# the primary monitor's current mode, else the first connected one
 	HOST_RES=$(xrandr --current 2>/dev/null | awk '/ connected/ && match($0, /[0-9]+x[0-9]+\+/) {
 		r = substr($0, RSTART, RLENGTH - 1); if (/ primary /) p = r; else if (!f) f = r
 	} END { print p ? p : f }' || true)
@@ -119,7 +116,6 @@ EOF
 vm_start() {
 	mkdir -p "$STATE/seed"
 	[ -d "$DATA" ] || die "$DATA not found (is the drive plugged in?)"
-	# the SSH key and seed travel with the disk, so the VM also starts on another computer
 	if [ "$DATA" != "$STATE" ] && [ -f "$DATA/id_ed25519" ]; then
 		cp "$DATA/id_ed25519" "$DATA/id_ed25519.pub" "$STATE/"
 		cp "$DATA"/seed/* "$STATE/seed/"
@@ -210,6 +206,7 @@ vm_help() {
 make              inside the VM: install Docker, k3d and kubectl, create the cluster, deploy k8s/
 make clean        inside the VM: delete the cluster
 make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
+make test         inside the VM: run the backend's tests
 make vm           create the VM on first run, start it and open its window
 make vm-ssh       open a shell in the VM, or run one command: make vm-ssh CMD="ls"
 make vm-stop      shut the VM down, keeping its disk

@@ -6,6 +6,7 @@ CLUSTER=lgtm
 HOSTS="lgtm.local grafana.lgtm.local ipfs.lgtm.local"
 K3D=v5.9.0
 K3S=v1.37.3-k3s1
+GO=1.26
 BIN=/usr/local/bin
 ME=$(id -un)
 
@@ -66,9 +67,18 @@ status() {
   done
 }
 
+backend_test() {
+  command -v docker >/dev/null || die "no docker yet, install it with: make"
+  docker_group test
+  docker run --rm -v "$REPO/backend:/src:ro" -w /src \
+    -v lgtm-gocache:/root/.cache/go-build -v lgtm-gomod:/go/pkg/mod \
+    "golang:$GO" go test -count=1 -v ./...
+}
+
 systemd-detect-virt -q --vm 2>/dev/null ||
   die "run this inside the VM: make vm, then make vm-ssh CMD=make"
 case ${1:-} in
   up | down | status) "$1" ;;
-  *) die "usage: $0 up|down|status" ;;
+  test) backend_test ;;
+  *) die "usage: $0 up|down|status|test" ;;
 esac
