@@ -203,9 +203,10 @@ vm_destroy() {
 
 vm_help() {
 	cat <<EOF
-make              inside the VM: install Docker, k3d and kubectl, create the cluster, deploy k8s/
+make              inside the VM: install Docker, k3d and kubectl, create the cluster, build the backend image, deploy k8s/
 make clean        inside the VM: delete the cluster
 make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
+make run          inside the VM: send a Go program to the API and print its reply; FILE=main.go sends your own
 make test         inside the VM: run the backend's tests
 make vm           create the VM on first run, start it and open its window
 make vm-ssh       open a shell in the VM, or run one command: make vm-ssh CMD="ls"

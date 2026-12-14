@@ -18,6 +18,8 @@ var testLimits = limits{
 	Time:    time.Second,
 	Memory:  defaultLimits.Memory,
 	Output:  defaultLimits.Output,
+	Workers: defaultLimits.Workers,
+	Queue:   defaultLimits.Queue,
 }
 
 func TestMain(m *testing.M) {
@@ -278,5 +280,27 @@ func TestHandler(t *testing.T) {
 				t.Errorf("body = %s, want JSON containing %s", rec.Body, tt.want)
 			}
 		})
+	}
+}
+
+func TestHandlerBusy(t *testing.T) {
+	lim := testLimits
+	lim.Workers, lim.Queue = 1, 1
+	handler := handleExecute(lim)
+	body := `{"code": "package main\nfunc main() { println(\"hi\") }"}`
+	codes := make(chan int, 3)
+	for range 3 {
+		go func() {
+			rec := httptest.NewRecorder()
+			handler(rec, httptest.NewRequest(http.MethodPost, "/api/execute", strings.NewReader(body)))
+			codes <- rec.Code
+		}()
+	}
+	got := map[int]int{}
+	for range 3 {
+		got[<-codes]++
+	}
+	if got[http.StatusOK] != 2 || got[http.StatusServiceUnavailable] != 1 {
+		t.Errorf("got status codes %v, want two 200s and one 503", got)
 	}
 }

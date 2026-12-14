@@ -18,6 +18,8 @@ type limits struct {
 	Time    time.Duration
 	Memory  uint32
 	Output  int
+	Workers int
+	Queue   int
 }
 
 var defaultLimits = limits{
@@ -26,6 +28,8 @@ var defaultLimits = limits{
 	Time:    5 * time.Second,
 	Memory:  10 << 20,
 	Output:  10 << 10,
+	Workers: 2,
+	Queue:   8,
 }
 
 const (
@@ -72,6 +76,8 @@ func execute(ctx context.Context, code string, lim limits) (executeResponse, err
 }
 
 func handleExecute(lim limits) http.HandlerFunc {
+	admitted := make(chan struct{}, lim.Workers+lim.Queue)
+	running := make(chan struct{}, lim.Workers)
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req executeRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, lim.Source)).Decode(&req); err != nil {
@@ -81,6 +87,20 @@ func handleExecute(lim limits) http.HandlerFunc {
 				return
 			}
 			writeError(w, http.StatusBadRequest, `the body must be JSON: {"code": "package main ..."}`)
+			return
+		}
+		select {
+		case admitted <- struct{}{}:
+			defer func() { <-admitted }()
+		default:
+			w.Header().Set("Retry-After", "5")
+			writeError(w, http.StatusServiceUnavailable, "the server is busy, try again in a moment")
+			return
+		}
+		select {
+		case running <- struct{}{}:
+			defer func() { <-running }()
+		case <-r.Context().Done():
 			return
 		}
 		res, err := execute(r.Context(), req.Code, lim)
