@@ -45,6 +45,7 @@ PORT=${VM_SSH_PORT:-$(saved ssh_port 2222)}
 CPUS=${VM_CPUS:-4}
 MEMORY=${VM_MEMORY:-8192}
 SIZE=${VM_DISK:-40G}
+SWARM=4001
 
 if [ "$(uname -m)" = x86_64 ]; then
 	ARCH=amd64 GPU=virtio-vga QEMU="qemu-system-x86_64 -machine q35 -vga none"
@@ -139,7 +140,7 @@ vm_start() {
 	nohup $QEMU -accel $ACCEL -cpu max -smp "$CPUS" -m "$MEMORY" \
 		-drive "if=virtio,format=qcow2,file=$DISK" \
 		-drive "if=virtio,format=raw,readonly=on,file.driver=vvfat,file.dir=$STATE/seed,file.label=cidata" \
-		-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$PORT-:22" \
+		-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$PORT-:22,hostfwd=tcp::$SWARM-:$SWARM,hostfwd=udp::$SWARM-:$SWARM" \
 		-virtfs "local,path=$REPO,mount_tag=repo,security_model=none" \
 		-device "$GPU,xres=${RES%x*},yres=${RES#*x}" \
 		-device virtio-rng-pci -device qemu-xhci -device usb-kbd -device usb-tablet \
@@ -215,6 +216,7 @@ make vm-status    show whether the VM is running
 make vm-destroy   delete the VM's disk
 
 The VM logs in as $GUEST (password lgtm) and has this repo at $MOUNT.
+Port $SWARM of this computer (TCP and UDP) goes to the IPFS node in the VM, so other IPFS peers can reach it.
 It opens full screen at the screen's resolution; Cmd+F (macOS) or Ctrl+Alt+F (Linux)
 leaves full screen, Ctrl+Alt+G releases the mouse and keyboard on Linux.
 Settings: VM_DIR=<folder for the image and disk, e.g. a thumbdrive, not FAT32>

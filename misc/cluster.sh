@@ -8,6 +8,7 @@ K3D=v5.9.0
 K3S=v1.37.3-k3s1
 GO=1.26
 IMAGE=lgtm-backend
+SWARM=4001
 HELLO='{"code":"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"Hello, world!\") }"}'
 BIN=/usr/local/bin
 ME=$(id -un)
@@ -73,7 +74,8 @@ up() {
   grep -q "$HOSTS" /etc/hosts || echo "127.0.0.1 $HOSTS" | sudo tee -a /etc/hosts >/dev/null
   docker_group up
   k3d cluster list "$CLUSTER" >/dev/null 2>&1 ||
-    k3d cluster create "$CLUSTER" --image "rancher/k3s:$K3S" -p "80:80@loadbalancer"
+    k3d cluster create "$CLUSTER" --image "rancher/k3s:$K3S" -p "80:80@loadbalancer" \
+      -p "$SWARM:$SWARM@server:0:direct" -p "$SWARM:$SWARM/udp@server:0:direct"
   deploy
   for host in $HOSTS; do
     timeout 300 bash -c "until curl -fs -o /dev/null $(probe "$host"); do sleep 2; done" ||

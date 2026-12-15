@@ -13,6 +13,7 @@ spec:
         app: ipfs
     spec:
       automountServiceAccountToken: false
+      hostNetwork: true
       securityContext:
         runAsUser: 1000
         runAsGroup: 100
