@@ -16,6 +16,7 @@ type limits struct {
 	Source  int64
 	Compile time.Duration
 	Time    time.Duration
+	Upload  time.Duration
 	Memory  uint32
 	Output  int
 	Workers int
@@ -26,6 +27,7 @@ var defaultLimits = limits{
 	Source:  64 << 10,
 	Compile: 30 * time.Second,
 	Time:    5 * time.Second,
+	Upload:  10 * time.Second,
 	Memory:  10 << 20,
 	Output:  10 << 10,
 	Workers: 2,
@@ -45,14 +47,17 @@ type executeRequest struct {
 }
 
 type executeResponse struct {
-	Status    string `json:"status"`
-	Output    string `json:"output"`
-	Error     string `json:"error,omitempty"`
-	CompileMS int64  `json:"compile_ms"`
-	RunMS     int64  `json:"run_ms"`
+	Status      string `json:"status"`
+	Output      string `json:"output"`
+	CID         string `json:"cid,omitempty"`
+	Error       string `json:"error,omitempty"`
+	UploadError string `json:"upload_error,omitempty"`
+	CompileMS   int64  `json:"compile_ms"`
+	RunMS       int64  `json:"run_ms"`
+	UploadMS    int64  `json:"upload_ms"`
 }
 
-func execute(ctx context.Context, code string, lim limits) (executeResponse, error) {
+func execute(ctx context.Context, code string, lim limits, ipfs string) (executeResponse, error) {
 	start := time.Now()
 	wasm, diagnostics, err := compile(ctx, code, lim)
 	if err != nil {
@@ -72,10 +77,23 @@ func execute(ctx context.Context, code string, lim limits) (executeResponse, err
 	}
 	res.CompileMS = (time.Since(start) - ran).Milliseconds()
 	res.RunMS = ran.Milliseconds()
+	if res.Status != statusOK {
+		return res, nil
+	}
+	uploading := time.Now()
+	res.CID, err = upload(ctx, ipfs, code, res.Output, lim)
+	res.UploadMS = time.Since(uploading).Milliseconds()
+	if err != nil {
+		if ctx.Err() != nil {
+			return executeResponse{}, ctx.Err()
+		}
+		slog.Error("upload", "err", err)
+		res.UploadError = "the program ran, but its code and output could not be uploaded to IPFS"
+	}
 	return res, nil
 }
 
-func handleExecute(lim limits) http.HandlerFunc {
+func handleExecute(lim limits, ipfs string) http.HandlerFunc {
 	admitted := make(chan struct{}, lim.Workers+lim.Queue)
 	running := make(chan struct{}, lim.Workers)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +121,7 @@ func handleExecute(lim limits) http.HandlerFunc {
 		case <-r.Context().Done():
 			return
 		}
-		res, err := execute(r.Context(), req.Code, lim)
+		res, err := execute(r.Context(), req.Code, lim, ipfs)
 		if err != nil {
 			if r.Context().Err() != nil {
 				return
@@ -112,7 +130,8 @@ func handleExecute(lim limits) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "internal error")
 			return
 		}
-		slog.Info("execute", "status", res.Status, "compile_ms", res.CompileMS, "run_ms", res.RunMS)
+		slog.Info("execute", "status", res.Status, "cid", res.CID,
+			"compile_ms", res.CompileMS, "run_ms", res.RunMS, "upload_ms", res.UploadMS)
 		writeJSON(w, http.StatusOK, res)
 	}
 }
@@ -129,6 +148,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
+	ipfs := flag.String("ipfs", "http://ipfs:5001", "address of the Kubo RPC API")
 	flag.Parse()
 
 	slog.Info("compiling the standard library for WASI")
@@ -138,7 +158,7 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /api/execute", handleExecute(defaultLimits))
+	mux.Handle("POST /api/execute", handleExecute(defaultLimits, *ipfs))
 	slog.Info("listening", "addr", *addr)
 	if err := http.ListenAndServe(*addr, mux); err != nil {
 		slog.Error("server stopped", "err", err)

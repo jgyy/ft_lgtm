@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -16,10 +19,60 @@ var testLimits = limits{
 	Source:  defaultLimits.Source,
 	Compile: defaultLimits.Compile,
 	Time:    time.Second,
+	Upload:  defaultLimits.Upload,
 	Memory:  defaultLimits.Memory,
 	Output:  defaultLimits.Output,
 	Workers: defaultLimits.Workers,
 	Queue:   defaultLimits.Queue,
+}
+
+type fakeNode struct {
+	*httptest.Server
+	mu          sync.Mutex
+	directories map[string]map[string]string
+}
+
+var testNode = newFakeNode()
+
+func newFakeNode() *fakeNode {
+	node := &fakeNode{directories: map[string]map[string]string{}}
+	node.Server = httptest.NewServer(http.HandlerFunc(node.add))
+	return node
+}
+
+func (n *fakeNode) add(w http.ResponseWriter, r *http.Request) {
+	form, err := r.MultipartReader()
+	if err != nil || r.Method != http.MethodPost || r.URL.Path != "/api/v0/add" ||
+		r.URL.Query().Get("wrap-with-directory") != "true" {
+		http.Error(w, fmt.Sprintf("unexpected request %s %s: %v", r.Method, r.URL, err), http.StatusBadRequest)
+		return
+	}
+	files := map[string]string{}
+	sum := sha256.New()
+	for {
+		part, err := form.NextPart()
+		if err != nil {
+			break
+		}
+		content, _ := io.ReadAll(part)
+		files[part.FileName()] = string(content)
+		fmt.Fprintf(sum, "%q %q ", part.FileName(), content)
+	}
+	cid := fmt.Sprintf("fake-%x", sum.Sum(nil)[:8])
+	n.mu.Lock()
+	n.directories[cid] = files
+	n.mu.Unlock()
+	reply := json.NewEncoder(w)
+	for name := range files {
+		reply.Encode(map[string]string{"Name": name, "Hash": "fake-file"})
+	}
+	reply.Encode(map[string]string{"Name": "", "Hash": cid})
+}
+
+func (n *fakeNode) directory(cid string) map[string]string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.directories[cid]
 }
 
 func TestMain(m *testing.M) {
@@ -198,11 +251,12 @@ func TestExecute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			res, err := execute(context.Background(), tt.code, testLimits)
+			res, err := execute(context.Background(), tt.code, testLimits, testNode.URL)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("compile %d ms, run %d ms, error %q, output %.300q", res.CompileMS, res.RunMS, res.Error, res.Output)
+			t.Logf("compile %d ms, run %d ms, upload %d ms, error %q, output %.300q",
+				res.CompileMS, res.RunMS, res.UploadMS, res.Error, res.Output)
 			if res.Status != tt.status {
 				t.Errorf("status = %q, want %q", res.Status, tt.status)
 			}
@@ -218,6 +272,14 @@ func TestExecute(t *testing.T) {
 				if strings.Contains(res.Output, bad) {
 					t.Errorf("output contains %q", bad)
 				}
+			}
+			files := testNode.directory(res.CID)
+			if tt.status != statusOK {
+				if res.CID != "" {
+					t.Errorf("uploaded a run that ended with %q as %q", res.Status, res.CID)
+				}
+			} else if len(files) != 2 || files["main.go"] != tt.code || files["output.txt"] != res.Output || res.UploadError != "" {
+				t.Errorf("CID %q holds %q, upload error %q, want main.go and output.txt", res.CID, files, res.UploadError)
 			}
 			switch tt.status {
 			case statusTimeout:
@@ -236,7 +298,7 @@ func TestExecute(t *testing.T) {
 func TestCompileTimeLimit(t *testing.T) {
 	lim := testLimits
 	lim.Compile = time.Millisecond
-	res, err := execute(context.Background(), program(`"fmt"`, `fmt.Println("hi")`), lim)
+	res, err := execute(context.Background(), program(`"fmt"`, `fmt.Println("hi")`), lim, testNode.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,9 +313,58 @@ func TestClientGone(t *testing.T) {
 	lim := testLimits
 	lim.Time = time.Minute
 	start := time.Now()
-	_, err := execute(ctx, program(`"time"`, `time.Sleep(time.Hour)`), lim)
+	_, err := execute(ctx, program(`"time"`, `time.Sleep(time.Hour)`), lim, testNode.URL)
 	if err == nil || time.Since(start) > lim.Time/2 {
 		t.Errorf("got error %v after %v, want the context's error long before the time limit", err, time.Since(start))
+	}
+}
+
+func TestUploadFails(t *testing.T) {
+	answers := func(handler http.HandlerFunc) string {
+		node := httptest.NewServer(handler)
+		t.Cleanup(node.Close)
+		return node.URL
+	}
+	down := httptest.NewServer(nil)
+	down.Close()
+	tests := []struct {
+		name string
+		ipfs string
+		want string
+	}{
+		{"the node is down", down.URL, "connect"},
+		{"the node reports an error", answers(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"Message":"no space left","Type":"error"}`, http.StatusInternalServerError)
+		}), "no space left"},
+		{"the reply names no directory", answers(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"Name":"main.go","Hash":"fake-file"}`+"\n")
+		}), "no directory"},
+		{"the node does not answer", answers(func(w http.ResponseWriter, r *http.Request) {
+			io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		}), "deadline exceeded"},
+	}
+	lim := testLimits
+	lim.Upload = 200 * time.Millisecond
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cid, err := upload(context.Background(), tt.ipfs, "package main", "", lim)
+			if cid != "" || err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got CID %q and error %v, want an error containing %q", cid, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestExecuteKeepsOutputWhenUploadFails(t *testing.T) {
+	down := httptest.NewServer(nil)
+	down.Close()
+	res, err := execute(context.Background(), program(`"fmt"`, `fmt.Println("hi")`), testLimits, down.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != statusOK || res.Output != "hi\n" || res.CID != "" || res.UploadError == "" {
+		t.Errorf("got %+v, want the output with an upload error and no CID", res)
 	}
 }
 
@@ -264,7 +375,7 @@ func TestHandler(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"runs a program", `{"code": "package main\nfunc main() { println(\"hi\") }"}`, http.StatusOK, `"status":"ok","output":"hi\n"`},
+		{"runs a program", `{"code": "package main\nfunc main() { println(\"hi\") }"}`, http.StatusOK, `"status":"ok","output":"hi\n","cid":"fake-`},
 		{"rejects a body that is not JSON", `package main`, http.StatusBadRequest, `"error":`},
 		{"rejects a large body", `{"code": "` + strings.Repeat("a", int(testLimits.Source)) + `"}`, http.StatusRequestEntityTooLarge, `"error":`},
 	}
@@ -272,7 +383,7 @@ func TestHandler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/api/execute", strings.NewReader(tt.body))
-			handleExecute(testLimits)(rec, req)
+			handleExecute(testLimits, testNode.URL)(rec, req)
 			if rec.Code != tt.status {
 				t.Errorf("status = %d, want %d", rec.Code, tt.status)
 			}
@@ -286,7 +397,7 @@ func TestHandler(t *testing.T) {
 func TestHandlerBusy(t *testing.T) {
 	lim := testLimits
 	lim.Workers, lim.Queue = 1, 1
-	handler := handleExecute(lim)
+	handler := handleExecute(lim, testNode.URL)
 	body := `{"code": "package main\nfunc main() { println(\"hi\") }"}`
 	codes := make(chan int, 3)
 	for range 3 {

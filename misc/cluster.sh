@@ -34,6 +34,14 @@ deploy() {
   kubectl apply -f "$REPO/k8s"
   kubectl patch deployment backend -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"lgtm/image\":\"$id\"}}}}}"
   kubectl rollout status deployment backend --timeout=300s
+  kubectl rollout status statefulset ipfs --timeout=300s
+}
+
+probe() {
+  case $1 in
+    ipfs.*) echo "http://$1/ipfs/bafkqaaa" ;;
+    *) echo "http://$1" ;;
+  esac
 }
 
 post() {
@@ -52,7 +60,7 @@ run() {
 }
 
 up() {
-  local arch host n=0
+  local arch host link n=0
   arch=$(dpkg --print-architecture)
   if ! docker buildx version >/dev/null 2>&1; then
     echo "installing docker"
@@ -68,7 +76,7 @@ up() {
     k3d cluster create "$CLUSTER" --image "rancher/k3s:$K3S" -p "80:80@loadbalancer"
   deploy
   for host in $HOSTS; do
-    timeout 300 bash -c "until curl -fs -o /dev/null http://$host; do sleep 2; done" ||
+    timeout 300 bash -c "until curl -fs -o /dev/null $(probe "$host"); do sleep 2; done" ||
       die "http://$host did not answer, see: kubectl get pods -A"
     echo "http://$host is up"
   done
@@ -78,6 +86,10 @@ up() {
     sleep 2
   done
   echo "http://lgtm.local/api/execute runs code"
+  link=http://ipfs.lgtm.local/ipfs/$(post "$HELLO" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("cid", ""))')
+  [ "$(curl -fsS -m 30 "$link/output.txt")" = "Hello, world!" ] ||
+    die "$link does not hold the output, see: kubectl logs deployment/backend, kubectl logs statefulset/ipfs"
+  echo "$link holds the code and its output"
 }
 
 down() {
@@ -97,7 +109,7 @@ status() {
   kubectl get pods,services,ingress -A
   echo
   for host in $HOSTS; do
-    echo "http://$host answers $(curl -s -m 5 -o /dev/null -w "%{http_code}" "http://$host")"
+    echo "$(probe "$host") answers $(curl -s -m 5 -o /dev/null -w "%{http_code}" "$(probe "$host")")"
   done
 }
 

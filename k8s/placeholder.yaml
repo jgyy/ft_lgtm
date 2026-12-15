@@ -45,5 +45,3 @@ spec:
                   number: 80
     - host: grafana.lgtm.local
       http: *placeholder
-    - host: ipfs.lgtm.local
-      http: *placeholder
