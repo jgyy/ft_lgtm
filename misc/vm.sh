@@ -137,6 +137,7 @@ boot() {
 	[ $ACCEL != tcg ] || echo "warning: no access to /dev/kvm, the VM will be very slow"
 	echo "$PORT" >"$STATE/ssh_port"
 	echo "starting the VM ($CPUS CPUs, $MEMORY MiB, $RES, $ACCEL)"
+	ulimit -n 65536 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 	set -m
 	nohup $QEMU -accel $ACCEL -cpu max -smp "$CPUS" -m "$MEMORY" \
 		-drive "if=virtio,format=qcow2,file=$DISK" \
@@ -231,7 +232,7 @@ make              inside the VM: install Docker, k3d and kubectl, create the clu
                   then set up the tunnel
 make clean        inside the VM: delete the cluster and the tunnel
 make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
-make run          inside the VM: send a Go program to the API and print its reply; FILE=main.go sends your own
+make run          inside the VM: send a Go program to the API, print its reply and its IPFS links; FILE=main.go sends your own
 make test         inside the VM: run the backend's tests
 make tunnel       inside the VM: create a small AWS server that gives the IPFS node a public address
 make tunnel-status  inside the VM: show the tunnel and whether the IPFS node is public

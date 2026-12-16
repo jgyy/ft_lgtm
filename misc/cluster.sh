@@ -51,13 +51,26 @@ post() {
 
 runs_code() { [[ $(post "$HELLO" 2>/dev/null) == *'"status":"ok"'* ]]; }
 
+cid() { python3 -c 'import json, sys; print(json.load(sys.stdin).get("cid") or "")' 2>/dev/null || true; }
+
+links() {
+  echo
+  echo "IPFS link in the VM: http://ipfs.lgtm.local/ipfs/$1/"
+  echo "public IPFS links:   https://gateway.pinata.cloud/ipfs/$1/"
+  echo "                     https://ipfs.io/ipfs/$1/"
+  [ -e /sys/class/net/lgtm0 ] || echo "the public links need the tunnel, set it up with: make tunnel"
+}
+
 run() {
-  local body=$HELLO
+  local body=$HELLO reply id
   if [ -n "${FILE:-}" ]; then
     [ -f "$FILE" ] || die "$FILE is not a file"
     body=$(python3 -c 'import json, sys; print(json.dumps({"code": open(sys.argv[1]).read()}))' "$FILE")
   fi
-  post "$body"
+  reply=$(post "$body")
+  printf '%s\n' "$reply"
+  id=$(cid <<<"$reply")
+  [ -z "$id" ] || links "$id" >&2
 }
 
 up() {
@@ -88,7 +101,7 @@ up() {
     sleep 2
   done
   echo "http://lgtm.local/api/execute runs code"
-  link=http://ipfs.lgtm.local/ipfs/$(post "$HELLO" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("cid", ""))')
+  link=http://ipfs.lgtm.local/ipfs/$(post "$HELLO" | cid)
   [ "$(curl -fsS -m 30 "$link/output.txt")" = "Hello, world!" ] ||
     die "$link does not hold the output, see: kubectl logs deployment/backend, kubectl logs statefulset/ipfs"
   echo "$link holds the code and its output"

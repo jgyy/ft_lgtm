@@ -105,7 +105,13 @@ announce() {
   [ "$(kubectl exec ipfs-0 -- ipfs config Addresses.AppendAnnounce | tr -d ' \n')" != "$1" ] || return 0
   kubectl exec ipfs-0 -- ipfs config --json Addresses.AppendAnnounce "$1" &&
     kubectl rollout restart statefulset ipfs &&
-    kubectl rollout status statefulset ipfs --timeout=300s
+    kubectl rollout status statefulset ipfs --timeout=300s &&
+    republish
+}
+
+republish() {
+  echo "announcing the stored CIDs again"
+  kubectl exec ipfs-0 -- sh -c 'ipfs pin ls -t recursive -q | ipfs provide once -r'
 }
 
 addresses() {
