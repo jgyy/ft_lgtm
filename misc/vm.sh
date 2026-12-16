@@ -114,7 +114,7 @@ EOF
 	mv "$DISK.tmp" "$DISK"
 }
 
-vm_start() {
+boot() {
 	mkdir -p "$STATE/seed"
 	[ -d "$DATA" ] || die "$DATA not found (is the drive plugged in?)"
 	if [ "$DATA" != "$STATE" ] && [ -f "$DATA/id_ed25519" ]; then
@@ -133,6 +133,7 @@ vm_start() {
 		echo "VM is already running"
 		return
 	fi
+	rm -f "$DATA/clean"
 	[ $ACCEL != tcg ] || echo "warning: no access to /dev/kvm, the VM will be very slow"
 	echo "$PORT" >"$STATE/ssh_port"
 	echo "starting the VM ($CPUS CPUs, $MEMORY MiB, $RES, $ACCEL)"
@@ -163,6 +164,22 @@ vm_start() {
 	echo "VM is up, open a shell with: make vm-ssh"
 }
 
+confirm() {
+	local answer
+	read -rp "$1 [y/N] " answer || exit 1
+	[ "$answer" = y ] || exit 1
+}
+
+teardown() {
+	echo "deleting the cluster and the tunnel"
+	guest -t "cd $MOUNT && make clean"
+}
+
+vm_start() {
+	boot
+	guest -t "cd $MOUNT && make"
+}
+
 vm_ssh() {
 	running || die "the VM is not running, start it with: make vm"
 	if [ -n "${CMD:-}" ]; then
@@ -171,10 +188,12 @@ vm_ssh() {
 }
 
 vm_stop() {
+	local clean=
 	if ! running; then
 		echo "VM is not running"
 		return
 	fi
+	if teardown; then clean=1; else confirm "Not everything was deleted, an AWS server may still cost money. Stop the VM anyway?"; fi
 	guest "sudo poweroff" >/dev/null 2>&1 || true
 	local n=0
 	while running && [ $n -lt 60 ]; do
@@ -183,6 +202,7 @@ vm_stop() {
 	done
 	! running || kill "$(cat "$STATE/pid")"
 	rm -f "$STATE/pid"
+	[ -z "$clean" ] || touch "$DATA/clean"
 	echo "VM stopped"
 }
 
@@ -195,25 +215,32 @@ vm_status() {
 }
 
 vm_destroy() {
-	read -rp "Delete the VM and its disk at $DISK? [y/N] " answer
-	[ "$answer" = y ] || exit 1
+	confirm "Delete the cluster, the tunnel, the VM and its disk at $DISK?"
+	if [ -f "$DISK" ] && [ ! -f "$DATA/clean" ]; then
+		(boot && teardown) ||
+			confirm "Not everything was deleted, an AWS server may still cost money. Delete the VM anyway?"
+	fi
 	! running || kill "$(cat "$STATE/pid")"
-	rm -f "$DISK" "$DISK.tmp"
+	rm -f "$DISK" "$DISK.tmp" "$DATA/clean"
 	echo "VM deleted, the downloaded image is kept in $DATA"
 }
 
 vm_help() {
 	cat <<EOF
-make              inside the VM: install Docker, k3d and kubectl, create the cluster, build the backend image, deploy k8s/
-make clean        inside the VM: delete the cluster
+make              inside the VM: install Docker, k3d and kubectl, create the cluster, build the backend image, deploy k8s/,
+                  then set up the tunnel
+make clean        inside the VM: delete the cluster and the tunnel
 make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
 make run          inside the VM: send a Go program to the API and print its reply; FILE=main.go sends your own
 make test         inside the VM: run the backend's tests
-make vm           create the VM on first run, start it and open its window
+make tunnel       inside the VM: create a small AWS server that gives the IPFS node a public address
+make tunnel-status  inside the VM: show the tunnel and whether the IPFS node is public
+make tunnel-down  inside the VM: delete the AWS server and the tunnel, keeping the cluster
+make vm           create the VM on first run, start it and open its window, then run make in it
 make vm-ssh       open a shell in the VM, or run one command: make vm-ssh CMD="ls"
-make vm-stop      shut the VM down, keeping its disk
+make vm-stop      delete the cluster and the tunnel, then shut the VM down, keeping its disk
 make vm-status    show whether the VM is running
-make vm-destroy   delete the VM's disk
+make vm-destroy   delete the cluster, the tunnel and the VM's disk
 
 The VM logs in as $GUEST (password lgtm) and has this repo at $MOUNT.
 Port $SWARM of this computer (TCP and UDP) goes to the IPFS node in the VM, so other IPFS peers can reach it.

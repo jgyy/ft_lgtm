@@ -1,10 +1,11 @@
-.PHONY: all clean status run test help vm vm-ssh vm-stop vm-status vm-destroy
+.PHONY: all clean status run test tunnel tunnel-status tunnel-down help vm vm-ssh vm-stop vm-status vm-destroy
 
 all:
 	@bash misc/cluster.sh up
+	@bash misc/tunnel.sh up optional
 
 clean:
-	@bash misc/cluster.sh down
+	@bash misc/cluster.sh down; cluster=$$?; bash misc/tunnel.sh down && exit $$cluster
 
 status:
 	@bash misc/cluster.sh status
@@ -14,6 +15,15 @@ run:
 
 test:
 	@bash misc/cluster.sh test
+
+tunnel:
+	@bash misc/tunnel.sh up
+
+tunnel-status:
+	@bash misc/tunnel.sh status
+
+tunnel-down:
+	@bash misc/tunnel.sh down
 
 help:
 	@bash misc/vm.sh help
