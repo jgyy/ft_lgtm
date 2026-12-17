@@ -9,6 +9,7 @@ K3S=v1.37.3-k3s1
 GO=1.26
 IMAGE=lgtm-backend
 SWARM=4001
+WORKLOADS="deployment/backend deployment/collector deployment/grafana statefulset/ipfs statefulset/loki statefulset/prometheus statefulset/tempo"
 HELLO='{"code":"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"Hello, world!\") }"}'
 BIN=/usr/local/bin
 ME=$(id -un)
@@ -27,20 +28,24 @@ docker_group() {
 }
 
 deploy() {
-  local id
+  local id name
   docker build -t "$IMAGE" --build-arg "GO=$GO" --provenance=false "$REPO/backend"
   id=$(docker image inspect -f '{{.Id}}' "$IMAGE")
   [ "$(kubectl get deployment backend -o 'jsonpath={.spec.template.metadata.annotations.lgtm/image}' 2>/dev/null)" = "$id" ] ||
     k3d image import "$IMAGE" -c "$CLUSTER"
-  kubectl apply -f "$REPO/k8s"
+  kubectl create configmap dashboards --from-file="$REPO/dashboards" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -f "$REPO/k8s" | tee >(cat >&2) | sed -n 's|^configmap/\(.*\) configured$|\1|p' |
+    while read -r name; do kubectl rollout restart deployment,statefulset -l "app=$name"; done
   kubectl patch deployment backend -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"lgtm/image\":\"$id\"}}}}}"
-  kubectl rollout status deployment backend --timeout=300s
-  kubectl rollout status statefulset ipfs --timeout=300s
+  for name in $WORKLOADS; do
+    kubectl rollout status "$name" --timeout=600s
+  done
 }
 
 probe() {
   case $1 in
     ipfs.*) echo "http://$1/ipfs/bafkqaaa" ;;
+    grafana.*) echo "http://$1/api/health" ;;
     *) echo "http://$1" ;;
   esac
 }
@@ -50,6 +55,11 @@ post() {
 }
 
 runs_code() { [[ $(post "$HELLO" 2>/dev/null) == *'"status":"ok"'* ]]; }
+
+traced() {
+  curl -fsS -m 10 -G --data-urlencode "q={span.lgtm.cid=\"$1\"}" \
+    http://grafana.lgtm.local/api/datasources/proxy/uid/tempo/api/search 2>/dev/null | grep -q traceID
+}
 
 cid() { python3 -c 'import json, sys; print(json.load(sys.stdin).get("cid") or "")' 2>/dev/null || true; }
 
@@ -74,7 +84,7 @@ run() {
 }
 
 up() {
-  local arch host link n=0
+  local arch host id link n=0
   arch=$(dpkg --print-architecture)
   if ! docker buildx version >/dev/null 2>&1; then
     echo "installing docker"
@@ -101,10 +111,18 @@ up() {
     sleep 2
   done
   echo "http://lgtm.local/api/execute runs code"
-  link=http://ipfs.lgtm.local/ipfs/$(post "$HELLO" | cid)
+  id=$(post "$HELLO" | cid)
+  link=http://ipfs.lgtm.local/ipfs/$id
   [ "$(curl -fsS -m 30 "$link/output.txt")" = "Hello, world!" ] ||
     die "$link does not hold the output, see: kubectl logs deployment/backend, kubectl logs statefulset/ipfs"
   echo "$link holds the code and its output"
+  n=0
+  until traced "$id"; do
+    n=$((n + 1))
+    [ $n -lt 60 ] || die "Grafana has no trace of the run, see: kubectl logs deployment/collector, kubectl logs statefulset/tempo"
+    sleep 2
+  done
+  echo "http://grafana.lgtm.local/dashboards shows the runs and their traces"
 }
 
 down() {
@@ -128,6 +146,21 @@ status() {
   done
 }
 
+urls() {
+  local grafana=http://grafana.lgtm.local
+  echo "open these in the VM's browser:"
+  python3 - "$grafana" "$REPO"/dashboards/*.json <<'PYTHON'
+import json, sys
+grafana, *files = sys.argv[1:]
+for file in files:
+    board = json.load(open(file))
+    print(f"  {board['title']:<24}{grafana}/d/{board['uid']}")
+PYTHON
+  printf '  %-24s%s\n' "all dashboards" "$grafana/dashboards" "logs, traces, metrics" "$grafana/explore"
+  curl -fs -m 5 -o /dev/null "$(probe grafana.lgtm.local)" ||
+    die "Grafana does not answer yet, start it with: make"
+}
+
 backend_test() {
   command -v docker >/dev/null || die "no docker yet, install it with: make"
   docker_group test
@@ -139,7 +172,7 @@ backend_test() {
 systemd-detect-virt -q --vm 2>/dev/null ||
   die "run this inside the VM: make vm, then make vm-ssh CMD=make"
 case ${1:-} in
-  up | down | status | run) "$1" ;;
+  up | down | status | urls | run) "$1" ;;
   test) backend_test ;;
-  *) die "usage: $0 up|down|status|run|test" ;;
+  *) die "usage: $0 up|down|status|urls|run|test" ;;
 esac

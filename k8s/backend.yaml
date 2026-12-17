@@ -16,6 +16,13 @@ spec:
         - name: backend
           image: lgtm-backend
           imagePullPolicy: Never
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: lgtm
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://collector:4318
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "5000"
           ports:
             - containerPort: 8080
           readinessProbe:

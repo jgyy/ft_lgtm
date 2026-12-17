@@ -34,7 +34,7 @@ metadata:
 spec:
   rules:
     - host: lgtm.local
-      http: &placeholder
+      http:
         paths:
           - path: /
             pathType: Prefix
@@ -43,5 +43,3 @@ spec:
                 name: placeholder
                 port:
                   number: 80
-    - host: grafana.lgtm.local
-      http: *placeholder

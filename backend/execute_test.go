@@ -76,6 +76,7 @@ func (n *fakeNode) directory(cid string) map[string]string {
 }
 
 func TestMain(m *testing.M) {
+	recordTelemetry()
 	if err := warm(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

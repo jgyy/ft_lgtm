@@ -1,4 +1,4 @@
-.PHONY: all clean status run test tunnel tunnel-status tunnel-down help vm vm-ssh vm-stop vm-status vm-destroy
+.PHONY: all clean status urls run test tunnel tunnel-status tunnel-down help vm vm-ssh vm-stop vm-status vm-destroy
 
 all:
 	@bash misc/cluster.sh up
@@ -9,6 +9,9 @@ clean:
 
 status:
 	@bash misc/cluster.sh status
+
+urls:
+	@bash misc/cluster.sh urls
 
 run:
 	@bash misc/cluster.sh run

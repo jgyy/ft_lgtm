@@ -21,12 +21,16 @@ func run(ctx context.Context, wasm []byte, lim limits) (executeResponse, time.Du
 	defer rt.Close(context.Background())
 	wasi_snapshot_preview1.MustInstantiate(ctx, rt)
 
-	module, err := rt.CompileModule(ctx, wasm)
+	loading, end := startPhase(ctx, "load")
+	module, err := rt.CompileModule(loading, wasm)
 	if err != nil {
+		end(err.Error())
 		return executeResponse{Status: statusRuntimeError, Error: err.Error()}, 0, nil
 	}
+	end("")
 
-	runCtx, stop := context.WithTimeout(ctx, lim.Time)
+	running, end := startPhase(ctx, "run")
+	runCtx, stop := context.WithTimeout(running, lim.Time)
 	defer stop()
 	out := &cappedBuffer{left: lim.Output, full: stop}
 	config := wazero.NewModuleConfig().
@@ -53,6 +57,7 @@ func run(ctx context.Context, wasm []byte, lim limits) (executeResponse, time.Du
 		res.Error = fmt.Sprintf("the program wrote more than %d bytes", lim.Output)
 	case err == nil:
 	case ctx.Err() != nil:
+		end(ctx.Err().Error())
 		return executeResponse{}, 0, ctx.Err()
 	case runCtx.Err() != nil:
 		res.Status = statusTimeout
@@ -63,6 +68,11 @@ func run(ctx context.Context, wasm []byte, lim limits) (executeResponse, time.Du
 	default:
 		res.Status = statusRuntimeError
 		res.Error = err.Error()
+	}
+	if res.Status == statusOK {
+		end("", "output_bytes", len(res.Output))
+	} else {
+		end(res.Error, "status", res.Status, "output", validText(res.Output))
 	}
 	return res, ran, nil
 }
