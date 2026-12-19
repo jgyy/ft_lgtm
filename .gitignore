@@ -1,2 +1,4 @@
 # Local VM state created by vm.sh, including the VM's private SSH key
 .vm/
+frontend/node_modules/
+frontend/dist/

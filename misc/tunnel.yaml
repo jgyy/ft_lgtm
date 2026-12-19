@@ -36,6 +36,9 @@ Resources:
           package_update: true
           packages: [wireguard-tools, iptables]
           write_files:
+            - path: /etc/sysctl.d/90-lgtm-forward.conf
+              content: |
+                net.ipv4.ip_forward = 1
             - path: /etc/wireguard/wg0.conf
               permissions: "0600"
               content: |
@@ -43,7 +46,6 @@ Resources:
                 Address = 10.99.0.1/24
                 ListenPort = 51820
                 PrivateKey = ${ServerKey}
-                PostUp = sysctl -w net.ipv4.ip_forward=1
                 PostUp = iptables -t nat -A PREROUTING ! -i %i -p tcp --dport 4001 -j DNAT --to-destination 10.99.0.2
                 PostUp = iptables -t nat -A PREROUTING ! -i %i -p udp --dport 4001 -j DNAT --to-destination 10.99.0.2
                 PostUp = iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
@@ -52,6 +54,7 @@ Resources:
                 PublicKey = ${ClientPublicKey}
                 AllowedIPs = 10.99.0.2/32
           runcmd:
+            - sysctl -p /etc/sysctl.d/90-lgtm-forward.conf
             - systemctl enable --now wg-quick@wg0
   Address:
     Type: AWS::EC2::EIP

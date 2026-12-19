@@ -7,9 +7,9 @@ HOSTS="lgtm.local grafana.lgtm.local ipfs.lgtm.local"
 K3D=v5.9.0
 K3S=v1.37.3-k3s1
 GO=1.26
-IMAGE=lgtm-backend
+APPS="backend frontend"
 SWARM=4001
-WORKLOADS="deployment/backend deployment/collector deployment/grafana statefulset/ipfs statefulset/loki statefulset/prometheus statefulset/tempo"
+WORKLOADS="deployment/backend deployment/frontend deployment/collector deployment/grafana statefulset/ipfs statefulset/loki statefulset/prometheus statefulset/tempo"
 HELLO='{"code":"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"Hello, world!\") }"}'
 BIN=/usr/local/bin
 ME=$(id -un)
@@ -23,20 +23,26 @@ fetch() {
   sudo chmod +x "$BIN/$1"
 }
 
+image_id() { docker image inspect -f '{{.Id}}' "lgtm-$1"; }
+
 docker_group() {
   id -nG | grep -qw docker || exec sg docker -c "bash '$0' $1"
 }
 
 deploy() {
-  local id name
-  docker build -t "$IMAGE" --build-arg "GO=$GO" --provenance=false "$REPO/backend"
-  id=$(docker image inspect -f '{{.Id}}' "$IMAGE")
-  [ "$(kubectl get deployment backend -o 'jsonpath={.spec.template.metadata.annotations.lgtm/image}' 2>/dev/null)" = "$id" ] ||
-    k3d image import "$IMAGE" -c "$CLUSTER"
+  local app name
+  docker build -t lgtm-backend --build-arg "GO=$GO" --provenance=false "$REPO/backend"
+  docker build -t lgtm-frontend --provenance=false "$REPO/frontend"
+  for app in $APPS; do
+    [ "$(kubectl get deployment "$app" -o 'jsonpath={.spec.template.metadata.annotations.lgtm/image}' 2>/dev/null)" = "$(image_id "$app")" ] ||
+      k3d image import "lgtm-$app" -c "$CLUSTER"
+  done
   kubectl create configmap dashboards --from-file="$REPO/dashboards" --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f "$REPO/k8s" | tee >(cat >&2) | sed -n 's|^configmap/\(.*\) configured$|\1|p' |
     while read -r name; do kubectl rollout restart deployment,statefulset -l "app=$name"; done
-  kubectl patch deployment backend -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"lgtm/image\":\"$id\"}}}}}"
+  for app in $APPS; do
+    kubectl patch deployment "$app" -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"lgtm/image\":\"$(image_id "$app")\"}}}}}"
+  done
   for name in $WORKLOADS; do
     kubectl rollout status "$name" --timeout=600s
   done
@@ -149,6 +155,7 @@ status() {
 urls() {
   local grafana=http://grafana.lgtm.local
   echo "open these in the VM's browser:"
+  printf '  %-24s%s\n' "playground" "http://lgtm.local"
   python3 - "$grafana" "$REPO"/dashboards/*.json <<'PYTHON'
 import json, sys
 grafana, *files = sys.argv[1:]

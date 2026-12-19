@@ -228,11 +228,11 @@ vm_destroy() {
 
 vm_help() {
 	cat <<EOF
-make              inside the VM: install Docker, k3d and kubectl, create the cluster, build the backend image, deploy k8s/,
+make              inside the VM: install Docker, k3d and kubectl, create the cluster, build the backend and frontend images, deploy k8s/,
                   then set up the tunnel
 make clean        inside the VM: delete the cluster and the tunnel
 make status       inside the VM: show the cluster, its nodes, pods, services and hostnames
-make urls         inside the VM: show the links to the Grafana dashboards, logs, traces and metrics
+make urls         inside the VM: show the links to the playground, the Grafana dashboards, logs, traces and metrics
 make run          inside the VM: send a Go program to the API, print its reply and its IPFS links; FILE=main.go sends your own
 make test         inside the VM: run the backend's tests
 make tunnel       inside the VM: create a small AWS server that gives the IPFS node a public address

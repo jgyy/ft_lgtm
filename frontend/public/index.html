@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LGTM playground</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><img src="logo.svg" alt="" width="26" height="26">LGTM</a>
+    <span class="tagline">Write Go, run it as WebAssembly in a sandbox, share it on IPFS</span>
+    <nav><a id="grafana" href="http://grafana.lgtm.local/dashboards" target="_blank" rel="noopener">Dashboards ↗</a></nav>
+  </header>
+  <main>
+    <section class="panel">
+      <div class="panel-head">
+        <h1>Your code</h1>
+        <div class="actions">
+          <select id="example" aria-label="Load an example"></select>
+          <button id="run" class="run" type="button">
+            <svg class="play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Run</span>
+            <kbd id="shortcut">Ctrl ↵</kbd>
+          </button>
+        </div>
+      </div>
+      <div id="editor" class="editor"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Output</h2>
+        <span id="status" class="status" hidden></span>
+      </div>
+      <div class="output-body" aria-live="polite">
+        <div id="progress" class="progress" hidden>
+          <span class="spinner"></span>
+          <span>Compiling to WebAssembly and running in the sandbox… <span id="elapsed"></span></span>
+        </div>
+        <div id="timings" class="timings" hidden></div>
+        <p id="error" class="notice bad" hidden></p>
+        <pre id="output" class="output placeholder">Press Run to compile your program to WebAssembly and run it.</pre>
+        <div id="share" class="share" hidden>
+          <span class="share-title">Shared on IPFS</span>
+          <a id="ipfs-link" class="ipfs-link" target="_blank" rel="noopener"></a>
+          <span class="others">The same CID on a public gateway: <a id="ipfs-public" target="_blank" rel="noopener">ipfs.io</a></span>
+        </div>
+        <p id="upload-error" class="notice warn" hidden></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
